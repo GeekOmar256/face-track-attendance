@@ -39,6 +39,15 @@ accuracy without labeled ground truth. No liveness/spoof prevention is implement
 
 ## Windows laptop (Python 3.10 or 3.12)
 
+For one-click setup, double-click `Run_Face_Track_Windows.bat` in this folder.
+It creates `.venv`, installs desktop dependencies, downloads YuNet and SFace,
+attempts the optional dlib package/models, checks capabilities, and starts the local
+app at `http://127.0.0.1:8000/`. Keep the command window open. Running it again
+reuses the environment and downloaded models. If dlib needs a compiler, the other
+detectors/recognizers can still be used.
+
+The equivalent manual steps are:
+
 ```powershell
 cd "E:\Fall 2026\FYP2\Face Recognition\attendance-platform"
 python -m venv .venv
