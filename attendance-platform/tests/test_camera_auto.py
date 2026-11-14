@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from engine import DEFAULTS
 from vision import Camera
 from install_pi_service import service_unit, unit_quote
+from camera_devices import discover_cameras
 
 
 class CameraAutoTests(unittest.TestCase):
@@ -76,6 +77,8 @@ class CameraAutoTests(unittest.TestCase):
         self.assertIn('User=face', unit)
         self.assertIn('SupplementaryGroups=video', unit)
         self.assertIn('Restart=always', unit)
+        self.assertIn('ExecStartPre=', unit)
+        self.assertIn('cleanup_previous.py', unit)
         self.assertIn('WantedBy=multi-user.target', unit)
         self.assertIn(' --host 0.0.0.0 --port 8010', unit)
         self.assertNotIn('123456', unit)
@@ -85,6 +88,18 @@ class CameraAutoTests(unittest.TestCase):
         self.assertEqual(unit_quote('/home/face/a%/b', False), '"/home/face/a%/b"')
         with self.assertRaises(ValueError):
             unit_quote('file\nExecStart=bad')
+
+    def test_pi_discovery_lists_sensor_without_opening_it(self):
+        library = Mock()
+        library.Picamera2.global_camera_info.return_value = [
+            {"Num": 2, "Id": "/base/imx219", "Model": "imx219"}]
+        with patch('camera_devices.platform.system', return_value='Linux'), \
+             patch.dict(sys.modules, {"picamera2": library}), \
+             patch.object(Camera, 'usb_indexes', return_value=[4]), \
+             patch('camera_devices.cv2.VideoCapture') as opened:
+            cameras = discover_cameras()
+        self.assertEqual([(item['kind'], item['index']) for item in cameras], [('pi', 2), ('usb', 4)])
+        opened.assert_not_called()
 
 
 if __name__ == '__main__':

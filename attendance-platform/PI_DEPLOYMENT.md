@@ -62,12 +62,15 @@ Adjust the credentials path and home directory to the actual login user. Run the
 installer as that user, **without sudo**; it invokes sudo only for systemd setup.
 It creates `~/.config/face-track/service.env` (600) and installs
 `/etc/systemd/system/face-track.service`, enables boot startup, and starts the app.
-The environment contains the credentials file path, device ID `classroom-pi` and a
-generated separate local administrator password. The JSON itself stays private.
+The environment contains the credentials file path and device ID `classroom-pi`.
+The JSON itself stays private.
 
 The service uses port 8010, runs without root, gets available video/render groups,
 restarts on process exit, and shuts down its camera processes when stopped. It
 starts the platform, not an attendance session; the teacher starts sessions in the app.
+Before every service start it stops only old `app.py` processes belonging to this exact
+installation and the same Linux user. It does not kill other camera programs. The local
+page opens without an admin login, so keep port 8010 on a trusted LAN.
 It does not depend on an SSH terminal or `.bashrc`. With the user's approval, reboot
 and reconnect to verify that `systemctl is-active face-track` is active after boot.
 
@@ -92,8 +95,7 @@ error; never claim success based only on a listed sensor. Compare CSI failures w
 
 ## Verify the complete path
 
-Open `http://PI_ADDRESS:8010/` for the local page. Its login password is separate from
-Firebase; the app prints it in its private service log. On the hosted teacher page,
+Open `http://PI_ADDRESS:8010/` for the local page; it opens directly. On the hosted teacher page,
 sign in with the supplied teacher account and check Online / Teacher controls ready.
 With a consenting test student, verify enrolment, selected models, one-shot/live
 attendance, one entry per person per session, history, edit/remove and reports. A new

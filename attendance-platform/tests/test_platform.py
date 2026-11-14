@@ -42,8 +42,6 @@ class PlatformTests(unittest.TestCase):
         self.client = self.app.test_client()
         self.store = self.app.extensions["store"]
         self.engine = self.app.extensions["engine"]
-        response = self.client.post("/login", json={"password": self.app.config["ADMIN_PASSWORD"]})
-        self.assertEqual(response.status_code, 200)
         self.token = self.client.get("/api/state").json["csrf"]
         self.headers = {"X-CSRF-Token": self.token}
         self.image = np.full((100, 100, 3), 150, np.uint8)
@@ -63,12 +61,20 @@ class PlatformTests(unittest.TestCase):
         self.store.execute("INSERT INTO sessions VALUES (?,?,?,?,NULL,'running',NULL,?)",
                            ("test", "Class session", "CE492", now(), json.dumps(DEFAULTS)))
 
-    def test_admin_and_csrf(self):
+    def test_local_page_opens_without_login_and_writes_require_csrf(self):
         anonymous = self.app.test_client()
-        self.assertEqual(anonymous.get("/api/state").status_code, 401)
-        self.assertEqual(anonymous.get("/frame.jpg").status_code, 401)
+        self.assertEqual(anonymous.get("/").status_code, 200)
+        self.assertEqual(anonymous.get("/api/state").status_code, 200)
+        self.assertEqual(anonymous.get("/frame.jpg").status_code, 204)
         self.assertEqual(self.client.post("/api/settings", json={}).status_code, 403)
         self.assertEqual(self.client.post("/api/settings", headers=self.headers, json={"haar_scale": 1}).status_code, 400)
+
+    def test_camera_devices_endpoint_lists_choices_without_opening_capture(self):
+        with patch("app.discover_cameras", return_value=[{"kind": "pi", "index": 0, "label": "Pi camera 0", "verified": False}]) as discover:
+            response = self.client.get("/api/cameras")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json["cameras"][0]["index"], 0)
+            discover.assert_called_once_with(probe_desktop=True)
 
     def test_enrollment_appends_and_soft_removal_retains_history(self):
         self.add_user()
@@ -239,7 +245,7 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(workbook["Session configuration"].max_row, 4)
         self.assertEqual(workbook["Frame statistics"].max_row, 3)
         self.assertEqual(workbook["Recognition events"].max_row, 3)
-        self.assertEqual(self.app.test_client().get("/api/sessions/export-all.xlsx").status_code, 401)
+        self.assertEqual(self.app.test_client().get("/api/sessions/export-all.xlsx").status_code, 200)
 
     def test_restarting_marks_unfinished_sessions_interrupted(self):
         self.create_session()
@@ -261,8 +267,8 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(self.store.users()[0]["photos"], 1)
         self.engine.camera_preview_thread = None
 
-    def test_preview_stream_requires_login(self):
-        self.assertEqual(self.app.test_client().get("/api/camera/preview/stream").status_code, 401)
+    def test_preview_stream_is_available_without_login(self):
+        self.assertEqual(self.app.test_client().get("/api/camera/preview/stream").status_code, 200)
 
     def test_preview_controls_and_closes_camera(self):
         import time
@@ -329,9 +335,9 @@ class PlatformTests(unittest.TestCase):
                 self.engine.sleep()
         self.assertFalse(self.engine.sleeping)
 
-    def test_device_controls_require_authentication_and_csrf(self):
+    def test_device_controls_require_csrf(self):
         anonymous = self.app.test_client()
-        self.assertEqual(anonymous.post("/api/device/sleep").status_code, 401)
+        self.assertEqual(anonymous.post("/api/device/sleep").status_code, 403)
         self.assertEqual(self.client.post("/api/device/sleep").status_code, 403)
         self.assertEqual(self.client.post("/api/device/sleep", headers=self.headers).status_code, 200)
         self.assertEqual(self.client.post("/api/device/wake", headers=self.headers).status_code, 200)

@@ -3,11 +3,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from instance_lock import InstanceLock
 from restart_pi_service import belongs_to_installation
+from cleanup_previous import cleanup
 
 
 class InstanceTests(unittest.TestCase):
@@ -41,6 +43,14 @@ class InstanceTests(unittest.TestCase):
         self.assertFalse(belongs_to_installation(["python", "other.py"], root, root))
         self.assertFalse(belongs_to_installation(["bash", "app.py"], root, root))
         self.assertFalse(belongs_to_installation(["python", "app.py"], None, root))
+
+    def test_prestart_cleanup_only_signals_matched_old_processes(self):
+        with patch('cleanup_previous.matching_processes', side_effect=[[4321], [], []]) as matches, \
+             patch('cleanup_previous.os.kill') as kill:
+            cleanup(ROOT, wait_seconds=0)
+        kill.assert_called_once()
+        self.assertEqual(kill.call_args.args[0], 4321)
+        self.assertEqual(matches.call_count, 3)
 
 
 if __name__ == "__main__":

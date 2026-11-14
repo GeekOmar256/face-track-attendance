@@ -1,5 +1,4 @@
 import hmac
-import os
 import secrets
 import time
 from pathlib import Path
@@ -12,6 +11,7 @@ from engine import Engine
 from exports import excel, report, statistics_csv
 from store import Store
 from vision import ROOT
+from camera_devices import discover_cameras
 
 
 def create_app(data_dir=None):
@@ -20,22 +20,16 @@ def create_app(data_dir=None):
     app = Flask(__name__)
     app.config.update(MAX_CONTENT_LENGTH=30*1024*1024, SECRET_KEY=secrets.token_hex(32),
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict")
-    password = os.environ.get("FACETRACK_ADMIN_PASSWORD") or secrets.token_urlsafe(16)
-    app.config["ADMIN_PASSWORD"] = password
     store = Store(data_dir / "attendance.sqlite3")
     engine = Engine(store)
     bridge = CloudBridge(engine)
     app.extensions.update(engine=engine, cloud=bridge, store=store)
 
     @app.before_request
-    def authenticate():
-        if request.path in ("/login", "/static/style.css"):
-            return None
-        if not session.get("admin"):
-            if request.path == "/":
-                return Response(Path(ROOT / "templates" / "login.html").read_text(), mimetype="text/html")
-            return jsonify(error="Login required"), 401
-        if request.method != "GET":
+    def protect_writes():
+        if "csrf" not in session:
+            session["csrf"] = secrets.token_hex(24)
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
             supplied = request.headers.get("X-CSRF-Token", "")
             if not hmac.compare_digest(supplied, session.get("csrf", "invalid")):
                 return jsonify(error="Invalid CSRF token; reload the page"), 403
@@ -48,28 +42,6 @@ def create_app(data_dir=None):
             return jsonify(error=str(exc)), 400
         app.logger.exception("Request failed")
         return jsonify(error="Internal error; check the server terminal"), 500
-
-    attempts = {}
-
-    @app.post("/login")
-    def login():
-        address = request.remote_addr
-        recent = [stamp for stamp in attempts.get(address, []) if time.monotonic()-stamp < 60]
-        attempts[address] = recent
-        if len(recent) >= 10:
-            return jsonify(error="Wait one minute before retrying"), 429
-        data = request.get_json(silent=True) or {}
-        if not hmac.compare_digest(str(data.get("password", "")), password):
-            recent.append(time.monotonic())
-            return jsonify(error="Incorrect password"), 401
-        session.clear()
-        session.update(admin=True, csrf=secrets.token_hex(24))
-        return jsonify(ok=True)
-
-    @app.post("/logout")
-    def logout():
-        session.clear()
-        return jsonify(ok=True)
 
     @app.get("/")
     def index():
@@ -85,6 +57,11 @@ def create_app(data_dir=None):
     @app.post("/api/settings")
     def settings():
         return jsonify(engine.save_settings(request.get_json()))
+
+    @app.get("/api/cameras")
+    def cameras():
+        busy = engine.running() or engine.camera_preview_running()
+        return jsonify(cameras=discover_cameras(probe_desktop=not busy), busy=busy)
 
     @app.post("/api/users")
     def users():
@@ -247,7 +224,6 @@ if __name__ == "__main__":
             app.extensions["cloud"].error = str(exc)
             print(f"Firebase unavailable: {exc}; local attendance remains available")
         print(f"Local page: http://localhost:{args.port}")
-        print(f"Admin password: {app.config['ADMIN_PASSWORD']}", flush=True)
         serve(app, host=args.host, port=args.port, threads=8)
     finally:
         try:

@@ -22,6 +22,11 @@ students themselves. dlib HOG is a CPU face detector; the separate dlib ResNet m
 creates 128-dimensional identity embeddings. This implementation uses dlib directly,
 so the older face-recognition wrapper and its installation dependencies are unnecessary.
 
+The local Settings page discovers Pi and USB cameras. Choose a device or Automatic,
+then save. Rescan after connecting a camera. Listing a camera does not prove it can
+deliver frames; a capture attempt verifies that. The Pi service stops old Face Track
+processes from this installation before opening a new camera session.
+
 The optional simple Haar gate checks for a face before the selected detector runs.
 The selected detector then supplies bounding boxes to the identity recognizer.
 Disable the gate for standalone detector comparisons: Haar gate misses otherwise affect
@@ -44,9 +49,8 @@ python doctor.py
 python app.py
 ```
 
-Open http://localhost:8000. A generated admin password is printed in the terminal.
-To keep the password across restarts, set `FACETRACK_ADMIN_PASSWORD` in the environment.
-The session cookie changes after a server restart; sign in again. Only the Python 3.10
+Open http://localhost:8000. The local dashboard opens directly without an admin sign-in.
+Write actions still use a per-browser CSRF token. Only the Python 3.10
 runtime available during development has been exercised; run doctor and tests on 3.12/3.13.
 
 ## Raspberry Pi OS, 64 bit, Python 3.13
@@ -69,8 +73,8 @@ python app.py --host 0.0.0.0 --port 8000
 
 Find the address with `hostname -I`; open `http://PI_ADDRESS:8000` on the same network.
 requirements.txt intentionally excludes OpenCV, NumPy and Picamera2: apt supplies them
-on the Pi. The server has admin login and CSRF protection; use a trusted local network
-or HTTPS reverse proxy for access beyond it. Use `tmux` if it must survive SSH disconnection.
+on the Pi. The local page has no login; restrict port 8000 to a trusted local network.
+Use `tmux` if it must survive SSH disconnection.
 
 ### dlib on the Pi / Python 3.13
 
