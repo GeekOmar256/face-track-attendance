@@ -27,6 +27,10 @@ then save. Rescan after connecting a camera. Listing a camera does not prove it 
 deliver frames; a capture attempt verifies that. The Pi service stops old Face Track
 processes from this installation before opening a new camera session.
 
+Removing an enrolled person deletes the current profile and enrollment photos from
+SQLite and the mirrored Firebase users collection. The same ID can then be enrolled
+again. Past attendance and event snapshots remain in session history.
+
 The optional simple Haar gate checks for a face before the selected detector runs.
 The selected detector then supplies bounding boxes to the identity recognizer.
 Disable the gate for standalone detector comparisons: Haar gate misses otherwise affect

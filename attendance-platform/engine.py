@@ -174,8 +174,8 @@ class Engine:
                 exists = db.execute("SELECT id FROM users WHERE id=? AND active=1", (user_id,)).fetchone()
                 if not exists:
                     raise ValueError("User does not exist")
-                db.execute("UPDATE users SET active=0 WHERE id=?", (user_id,))
                 db.execute("DELETE FROM photos WHERE user_id=?", (user_id,))
+                db.execute("DELETE FROM users WHERE id=?", (user_id,))
                 self.store.enqueue("users", user_id, {"id": user_id, "active": False}, db)
 
     def start(self, request):

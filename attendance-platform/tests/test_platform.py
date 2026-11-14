@@ -76,7 +76,7 @@ class PlatformTests(unittest.TestCase):
             self.assertEqual(response.json["cameras"][0]["index"], 0)
             discover.assert_called_once_with(probe_desktop=True)
 
-    def test_enrollment_appends_and_soft_removal_retains_history(self):
+    def test_enrollment_appends_and_removal_retains_history(self):
         self.add_user()
         self.add_user()
         self.assertEqual(self.store.users()[0]["photos"], 2)
@@ -85,7 +85,49 @@ class PlatformTests(unittest.TestCase):
         self.engine.remove_user("1001")
         self.assertFalse(self.store.users())
         self.assertEqual(self.store.query("SELECT COUNT(*) AS count FROM photos")[0]["count"], 0)
+        self.assertEqual(self.store.query("SELECT COUNT(*) AS count FROM users WHERE id='1001'")[0]["count"], 0)
         self.assertEqual(self.store.attendance("test")[0]["name"], "First Student")
+
+    def test_deleted_id_can_be_enrolled_again(self):
+        self.add_user()
+        self.engine.remove_user("1001")
+        self.assertEqual(self.store.query("SELECT COUNT(*) AS count FROM users WHERE id='1001'")[0]["count"], 0)
+        with patch("engine.Detector", FakeDetector):
+            result = self.engine.add_user({"id": "1001", "name": "Reenrolled", "class_name": "CE492"}, [self.content])
+        self.assertEqual(result["id"], "1001")
+        self.assertEqual(self.store.users()[0]["name"], "Reenrolled")
+        self.assertEqual(self.store.users()[0]["photos"], 1)
+
+    def test_cloud_removes_deleted_profile_and_reenrollment_recreates_it(self):
+        from unittest.mock import Mock
+        self.add_user()
+        self.engine.remove_user("1001")
+        bridge = CloudBridge(self.engine)
+        bridge.client = Mock()
+        bridge.device = Mock()
+        bridge.device.collection.return_value.where.return_value.limit.return_value.stream.return_value = []
+        def sync_once():
+            bridge.stop_signal = Mock()
+            bridge.stop_signal.is_set.side_effect = [False, True]
+            bridge._run()
+            self.assertIsNone(bridge.error)
+        sync_once()
+        batch = bridge.client.batch.return_value
+        batch.delete.assert_called_once()
+        self.assertEqual(self.store.query("SELECT COUNT(*) AS count FROM outbox")[0]["count"], 0)
+        with patch("engine.Detector", FakeDetector):
+            self.engine.add_user({"id": "1001", "name": "Reenrolled", "class_name": "CE492"}, [self.content])
+        sync_once()
+        self.assertEqual(batch.set.call_args.kwargs["merge"], False)
+        self.assertEqual(batch.set.call_args.args[1]["name"], "Reenrolled")
+
+    def test_startup_cleans_legacy_deleted_profile(self):
+        self.add_user()
+        self.store.execute("UPDATE users SET active=0 WHERE id='1001'")
+        Store(self.store.path)
+        self.assertEqual(self.store.query("SELECT COUNT(*) AS count FROM users WHERE id='1001'")[0]["count"], 0)
+        pending = self.store.query("SELECT payload FROM outbox WHERE collection='users' ORDER BY id DESC LIMIT 1")
+        self.assertFalse(json.loads(pending[0]["payload"])["active"])
 
     def test_each_frame_and_match_persist_but_attendance_deduplicates(self):
         self.add_user()

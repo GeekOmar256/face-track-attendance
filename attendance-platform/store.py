@@ -61,6 +61,13 @@ class Store:
             db.execute("UPDATE sessions SET state='interrupted', ended=? WHERE state='running'", (ended,))
             for row in interrupted:
                 self.enqueue("sessions", row["id"], {"state": "interrupted", "ended": ended}, db)
+            # Older releases hid deleted users with active=0. Remove their
+            # remaining profile rows and replay deletion to Firestore.
+            inactive = list(db.execute("SELECT id FROM users WHERE active=0"))
+            for row in inactive:
+                db.execute("DELETE FROM photos WHERE user_id=?", (row["id"],))
+                db.execute("DELETE FROM users WHERE id=?", (row["id"],))
+                self.enqueue("users", row["id"], {"id": row["id"], "active": False}, db)
 
     @contextmanager
     def connect(self):

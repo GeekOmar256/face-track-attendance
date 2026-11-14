@@ -51,9 +51,19 @@ class CloudBridge:
                 items = self.store.query("SELECT * FROM outbox ORDER BY id LIMIT 100")
                 if items:
                     batch = self.client.batch()
+                    # A delete and re-enrolment can be queued before one sync cycle.
+                    # Apply only the last user mutation per ID in this batch.
+                    latest_user = {(item["collection"], item["document"]): item["id"]
+                                   for item in items if item["collection"] == "users"}
                     for item in items:
+                        if item["collection"] == "users" and latest_user[("users", item["document"])] != item["id"]:
+                            continue
                         reference = self.device.collection(item["collection"]).document(item["document"])
-                        batch.set(reference, json.loads(item["payload"]), merge=True)
+                        payload = json.loads(item["payload"])
+                        if item["collection"] == "users" and payload.get("active") is False:
+                            batch.delete(reference)
+                        else:
+                            batch.set(reference, payload, merge=item["collection"] != "users")
                     batch.commit()
                     with self.store.connect() as db:
                         db.executemany("DELETE FROM outbox WHERE id=?", [(item["id"],) for item in items])
