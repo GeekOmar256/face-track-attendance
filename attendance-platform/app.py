@@ -183,7 +183,10 @@ def create_app(data_dir=None):
 
     @app.get("/api/camera/preview/status")
     def preview_status():
-        return jsonify(running=engine.camera_preview_running(), error=engine.camera_preview_error)
+        with engine.preview_lock:
+            ready = engine.camera_preview_jpeg is not None
+        return jsonify(running=engine.camera_preview_running(), ready=ready,
+                       error=engine.camera_preview_error)
 
     @app.get("/api/camera/preview/stream")
     def preview_stream():

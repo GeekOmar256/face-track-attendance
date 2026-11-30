@@ -16,10 +16,21 @@ element('startForm').onsubmit=event=>{event.preventDefault();act(async()=>{const
 element('stop').onclick=()=>act(()=>api('/api/stop','POST',{}));
 element('userForm').onsubmit=event=>{event.preventDefault();act(()=>api('/api/users','POST',new FormData(event.target)))};
 const cameraDialog=document.createElement('dialog');cameraDialog.id='cameraDialog';cameraDialog.innerHTML='<h2>Position the person before capturing</h2><p>Face the camera in good lighting. Capture several photos with slightly different angles.</p><img id="enrollmentPreview" class="preview" alt="Live enrollment camera preview"><p id="captureMessage" class="notice" role="status">Starting camera ...</p><div class="row"><button id="takePhoto">Capture photo</button><button id="closeCamera" class="secondary">Close camera</button></div>';document.body.append(cameraDialog);
-let previewTimer=null;
-element('capture').onclick=()=>act(async()=>{if(!element('userForm').reportValidity())return;await api('/api/camera/preview/start','POST',{});cameraDialog.showModal();element('captureMessage').textContent='Adjust your position, then press Capture photo.';element('enrollmentPreview').src='/api/camera/preview/stream?t='+Date.now();previewTimer=setInterval(async()=>{try{const state=await api('/api/camera/preview/status');if(state.error)element('captureMessage').textContent=state.error}catch(error){element('captureMessage').textContent=error.message}},1000)});
+let previewTimer=null,previewAttached=false;
+async function updateCameraPreview(){
+ if(!cameraDialog.open)return;
+ try{
+  const state=await api('/api/camera/preview/status');
+  if(state.error||!state.running){element('takePhoto').disabled=true;element('captureMessage').textContent=state.error||'Camera stopped. Close this window and try again.';return}
+  if(!state.ready){element('captureMessage').textContent='Opening camera. Waiting for the first frame ...';return}
+  if(!previewAttached){element('enrollmentPreview').src='/api/camera/preview/stream?t='+Date.now();previewAttached=true}
+  element('takePhoto').disabled=false;
+  element('captureMessage').textContent='Adjust your position, then press Capture photo.';
+ }catch(error){element('takePhoto').disabled=true;element('captureMessage').textContent=error.message}
+}
+element('capture').onclick=()=>act(async()=>{if(!element('userForm').reportValidity())return;await api('/api/camera/preview/start','POST',{});cameraDialog.showModal();previewAttached=false;element('takePhoto').disabled=true;element('enrollmentPreview').removeAttribute('src');element('captureMessage').textContent='Opening camera. Waiting for the first frame ...';await updateCameraPreview();previewTimer=setInterval(updateCameraPreview,500)});
 element('takePhoto').onclick=async()=>{element('takePhoto').disabled=true;try{const result=await api('/api/users','POST',Object.fromEntries(new FormData(element('userForm'))));element('captureMessage').textContent=`Photo saved for ${result.id}. Adjust your position to capture another.`;await refresh()}catch(error){element('captureMessage').textContent=error.message}finally{element('takePhoto').disabled=false}};
-async function closeCamera(){try{await api('/api/camera/preview/stop','POST',{});clearInterval(previewTimer);element('enrollmentPreview').removeAttribute('src');cameraDialog.close()}catch(error){element('captureMessage').textContent=error.message}}
+async function closeCamera(){try{clearInterval(previewTimer);previewTimer=null;element('enrollmentPreview').removeAttribute('src');previewAttached=false;await api('/api/camera/preview/stop','POST',{});cameraDialog.close()}catch(error){element('captureMessage').textContent=error.message}}
 element('closeCamera').onclick=closeCamera;cameraDialog.addEventListener('cancel',event=>{event.preventDefault();closeCamera()});
 element('history').onchange=()=>{selected=element('history').value;act(detail)};
 async function detail(){if(!selected)return;const data=await api('/api/sessions/'+selected);for(const [id,url] of [['excel','excel'],['report','report'],['csv','statistics.csv']])element(id).href=`/api/sessions/${selected}/${url}`;element('metrics').innerHTML=Object.entries(data.statistics).map(([key,value])=>`<div class="metric">${escapeText(key.replaceAll('_',' '))}<strong>${typeof value==='number'?value.toFixed(2):'—'}</strong></div>`).join('');element('attendance').innerHTML=data.attendance.map(row=>`<tr><td><a href="/api/events/${row.event_id}/image" target="_blank"><img src="/api/events/${row.event_id}/thumbnail"></a></td><td>${escapeText(row.timestamp)}</td><td>${escapeText(row.user_id)} / ${escapeText(row.name)}</td><td>${escapeText(row.class_name)}</td><td>${escapeText(row.detector)} / ${escapeText(row.recognizer)}</td></tr>`).join('');element('events').innerHTML=data.events.map(row=>`<tr>${['timestamp','user_name','detector','recognizer','match_score','recognition_ms','box'].map(key=>`<td>${escapeText(row[key])}</td>`).join('')}</tr>`).join('')}

@@ -312,6 +312,17 @@ class PlatformTests(unittest.TestCase):
     def test_preview_stream_is_available_without_login(self):
         self.assertEqual(self.app.test_client().get("/api/camera/preview/stream").status_code, 200)
 
+    def test_preview_status_reports_frame_readiness_and_camera_error(self):
+        status = self.client.get("/api/camera/preview/status").json
+        self.assertFalse(status["ready"])
+        self.engine.camera_preview_jpeg = b"\xff\xd8sample"
+        self.assertTrue(self.client.get("/api/camera/preview/status").json["ready"])
+        self.engine.camera_preview_jpeg = None
+        self.engine.camera_preview_error = "Camera returned no preview frames"
+        status = self.client.get("/api/camera/preview/status").json
+        self.assertFalse(status["ready"])
+        self.assertEqual(status["error"], "Camera returned no preview frames")
+
     def test_preview_controls_and_closes_camera(self):
         import time
         class FakeCamera:
