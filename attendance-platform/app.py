@@ -188,6 +188,14 @@ def create_app(data_dir=None):
         return jsonify(running=engine.camera_preview_running(), ready=ready,
                        error=engine.camera_preview_error)
 
+    @app.get("/api/camera/preview/frame.jpg")
+    def preview_snapshot():
+        with engine.preview_lock:
+            image = engine.camera_preview_jpeg
+        if image is None:
+            return Response(status=204, headers={"Cache-Control": "no-store"})
+        return Response(image, mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
+
     @app.get("/api/camera/preview/stream")
     def preview_stream():
         def generate():

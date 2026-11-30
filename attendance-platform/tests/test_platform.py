@@ -315,8 +315,13 @@ class PlatformTests(unittest.TestCase):
     def test_preview_status_reports_frame_readiness_and_camera_error(self):
         status = self.client.get("/api/camera/preview/status").json
         self.assertFalse(status["ready"])
+        self.assertEqual(self.client.get("/api/camera/preview/frame.jpg").status_code, 204)
         self.engine.camera_preview_jpeg = b"\xff\xd8sample"
         self.assertTrue(self.client.get("/api/camera/preview/status").json["ready"])
+        frame = self.client.get("/api/camera/preview/frame.jpg")
+        self.assertEqual(frame.status_code, 200)
+        self.assertEqual(frame.mimetype, "image/jpeg")
+        self.assertEqual(frame.data, b"\xff\xd8sample")
         self.engine.camera_preview_jpeg = None
         self.engine.camera_preview_error = "Camera returned no preview frames"
         status = self.client.get("/api/camera/preview/status").json
