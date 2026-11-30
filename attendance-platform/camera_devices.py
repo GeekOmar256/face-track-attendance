@@ -13,6 +13,8 @@ def discover_cameras(probe_desktop=True):
         try:
             from picamera2 import Picamera2
             for position, info in enumerate(Picamera2.global_camera_info()):
+                if "/usb" in str(info.get("Id", "")).lower():
+                    continue
                 index = int(info.get("Num", position))
                 if 0 <= index <= 20:
                     cameras.append({"kind": "pi", "index": index,

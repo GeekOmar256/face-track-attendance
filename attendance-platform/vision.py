@@ -177,6 +177,7 @@ class Camera:
         self.image = None
         self.first_frame = None
         self.selected = None
+        self.usb_format = None
         self.rotation = settings["rotation"]
         if source and Path(source).suffix.lower() in (".jpg", ".jpeg", ".png", ".bmp", ".webp"):
             self.image = decode(Path(source).read_bytes())
@@ -205,9 +206,10 @@ class Camera:
                 from picamera2 import Picamera2
                 picamera_class = Picamera2
                 cameras = Picamera2.global_camera_info()
-                indexes = ([preferred] if mode == "pi" else
-                           [camera.get("Num", position) for position, camera in enumerate(cameras)
-                            if "/usb" not in camera.get("Id", "")])
+                indexes = [camera.get("Num", position) for position, camera in enumerate(cameras)
+                           if "/usb" not in str(camera.get("Id", "")).lower()]
+                if mode == "pi":
+                    indexes = [index for index in indexes if index == preferred]
                 indexes.sort(key=lambda index: index != preferred)
                 for index in indexes:
                     try:
@@ -233,22 +235,30 @@ class Camera:
             indexes = [preferred] if mode == "usb" else self.usb_indexes()
             indexes.sort(key=lambda index: index != preferred)
             for index in indexes:
-                try:
-                    backend = cv2.CAP_V4L2 if platform.system() == "Linux" else cv2.CAP_ANY
-                    self.capture = cv2.VideoCapture(index, backend)
-                    if not self.capture.isOpened():
-                        raise RuntimeError("cannot open capture device")
-                    self.capture.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-                    self.capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-                    ok, self.first_frame = self.capture.read()
-                    if not ok or self.first_frame is None or not self.first_frame.size:
-                        raise RuntimeError("opened but returned no frame")
-                    self.selected = {"kind": "usb", "index": index}
-                    logging.getLogger(__name__).info("Camera connected: %s", self.selected)
-                    return
-                except Exception as exc:
-                    failures.append(f"USB {index}: {exc}")
-                    self.close()
+                # Some UVC webcams advertise both raw YUYV and compressed MJPG.
+                # Select the format before the first read, then verify that it
+                # actually supplies a decoded frame. A successful open is not enough.
+                formats = ("YUYV", "MJPG") if platform.system() == "Linux" else (None,)
+                for fourcc in formats:
+                    try:
+                        backend = cv2.CAP_V4L2 if platform.system() == "Linux" else cv2.CAP_ANY
+                        self.capture = cv2.VideoCapture(index, backend)
+                        if not self.capture.isOpened():
+                            raise RuntimeError("cannot open capture device")
+                        if fourcc:
+                            self.capture.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*fourcc))
+                        self.capture.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+                        self.capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                        ok, self.first_frame = self.capture.read()
+                        if not ok or self.first_frame is None or not self.first_frame.size:
+                            raise RuntimeError("opened but returned no frame")
+                        self.selected = {"kind": "usb", "index": index}
+                        self.usb_format = fourcc or "default"
+                        logging.getLogger(__name__).info("Camera connected: %s format=%s", self.selected, self.usb_format)
+                        return
+                    except Exception as exc:
+                        failures.append(f"USB {index} ({fourcc or 'default'}): {exc}")
+                        self.close()
         raise RuntimeError("No working camera found. " + ("; ".join(failures) or "No capture devices discovered.")
                            + " Stop other camera programs; run camera_diagnostic.py --no-preview for details.")
 

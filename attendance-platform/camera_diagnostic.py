@@ -72,9 +72,13 @@ def discover():
     cameras = []
     probe = run_check([sys.executable, str(Path(__file__).resolve()), "--worker", "discover"], 12)
     checks["picamera2_discovery"] = probe
+    picamera_listed = False
     for line in probe["output"].splitlines():
         if line.startswith("CAMERAS_JSON="):
+            picamera_listed = True
             for position, camera in enumerate(json.loads(line.split("=", 1)[1])):
+                if "/usb" in str(camera.get("Id", "")).lower():
+                    continue
                 index = camera.get("Num", position)
                 cameras.append({"kind": "pi", "index": index, "label": f"Pi {index}: {camera.get('Model', 'camera')}"})
     if platform.system() == "Linux":
@@ -85,7 +89,7 @@ def discover():
             ("kernel", ["dmesg"]),
         ):
             checks[name] = run_check(command)
-        if not cameras:
+        if not cameras and not picamera_listed:
             for match in re.finditer(r"^\s*(\d+)\s*:\s*(\S+)\s*\[", checks["rpicam_list"]["output"], re.MULTILINE):
                 cameras.append({"kind": "pi", "index": int(match.group(1)), "label": f"Pi {match.group(1)}: {match.group(2)} (native discovery)"})
         for filename in ("/etc/os-release", "/boot/firmware/config.txt"):
@@ -139,7 +143,7 @@ def capture_worker(args):
 
     folder = args.worker_dir
     picamera = None
-    capture = None
+    camera = None
     try:
         if args.camera == "pi":
             from picamera2 import Picamera2
@@ -149,12 +153,11 @@ def capture_worker(args):
                 main={"size": (640, 480), "format": "RGB888"}, controls={"FrameRate": 15}))
             picamera.start()
         else:
-            backend = cv2.CAP_V4L2 if platform.system() == "Linux" else cv2.CAP_ANY
-            capture = cv2.VideoCapture(args.index, backend)
-            if not capture.isOpened():
-                raise RuntimeError("Camera could not open")
-            capture.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-            capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+            from engine import DEFAULTS
+            from vision import Camera
+
+            camera = Camera({**DEFAULTS, "camera": "usb", "camera_index": args.index})
+            print("Selected camera:", camera.selected, "format:", camera.usb_format, flush=True)
         started = time.monotonic()
         frames = 0
         last_preview = 0
@@ -162,8 +165,8 @@ def capture_worker(args):
             if picamera is not None:
                 frame = picamera.capture_array("main")
             else:
-                success, frame = capture.read()
-                if not success:
+                frame = camera.read()
+                if frame is None:
                     raise RuntimeError("Camera failed to return a frame")
             if frame is None or not frame.size:
                 raise RuntimeError("Empty frame")
@@ -184,8 +187,8 @@ def capture_worker(args):
     finally:
         if picamera is not None:
             picamera.close()
-        if capture is not None:
-            capture.release()
+        if camera is not None:
+            camera.close()
 
 
 class CameraTest:
